@@ -153,7 +153,7 @@ runs:
       if: inputs.cache == 'true'
       uses: actions/cache@v6
       with:
-        path: ${{ runner.temp }}/xdrun-${{ steps.platform.outputs.platform }}
+        path: ${{ runner.temp }}/xdrun-${{ steps.version.outputs.version }}-${{ steps.platform.outputs.platform }}
         key: xdrun-${{ steps.version.outputs.version }}-${{ steps.platform.outputs.platform }}
         restore-keys: |
           xdrun-${{ steps.version.outputs.version }}-${{ steps.platform.outputs.platform }}
@@ -180,7 +180,7 @@ runs:
         binary_path="$install_dir/$executable_name"
         
         # Check if binary exists in cache
-        cache_path="${{ runner.temp }}/xdrun-$platform"
+        cache_path="${{ runner.temp }}/xdrun-$version-$platform"
         if [[ "${{ inputs.cache }}" == "true" && -f "$cache_path" ]]; then
           echo "Using cached binary..."
           cp "$cache_path" "$binary_path"
