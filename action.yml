@@ -101,15 +101,22 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
       run: |
+        # Each lookup is one network hop and a dropped connection used to fail
+        # the whole job, so every request retries.
+        api_get() {
+          curl -sSf \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 10 --max-time 60 \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "$1"
+        }
+
         requested_version="${{ inputs.version }}"
 
         if [[ "$requested_version" == "latest" ]]; then
           echo "Fetching latest release version..."
-          latest_version=$(curl -sSf \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/phillarmonic/drun/releases/latest" \
-            | jq -r '.tag_name')
+          latest_version=$(api_get "https://api.github.com/repos/phillarmonic/drun/releases/latest" | jq -r '.tag_name' || true)
           
           if [[ -z "$latest_version" || "$latest_version" == "null" ]]; then
             echo "::error::Failed to fetch latest version"
@@ -126,14 +133,18 @@ runs:
             version_pattern="^${requested_version//./\\.}\\.[0-9]+$"
           fi
 
-          matching_version=$(curl -sSf \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/phillarmonic/drun/releases?per_page=100" \
-            | jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+          # Tag refs, not releases. The releases endpoint sends every release
+          # body and asset list (about 600 KB for 43 releases) just to read 43
+          # tag names, and it only ever lists the newest 100. The tags endpoint
+          # answers the same question in about 17 KB.
+          tag_refs=$(api_get "https://api.github.com/repos/phillarmonic/drun/git/matching-refs/tags/${requested_version}." || true)
+
+          matching_version=$(printf '%s' "$tag_refs" \
+            | jq -r 'if type == "array" then .[].ref else empty end' 2>/dev/null \
+            | sed 's|^refs/tags/||' \
             | grep -E "$version_pattern" \
             | sort -V \
-            | tail -n 1)
+            | tail -n 1 || true)
 
           if [[ -z "$matching_version" ]]; then
             echo "::error::Failed to resolve version prefix: $requested_version"
@@ -192,7 +203,10 @@ runs:
           echo "Download URL: $download_url"
           
           # Download binary
-          if ! curl -sSfL "$download_url" -o "$binary_path"; then
+          if ! curl -sSfL \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 10 \
+            "$download_url" -o "$binary_path"; then
             echo "::error::Failed to download xdrun binary from $download_url"
             echo "::error::Please check if the release exists: https://github.com/phillarmonic/drun/releases/tag/$version"
             exit 1
