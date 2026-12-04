@@ -10,6 +10,8 @@ Drun was firstly conceived as a local task runner. However, with the evolution o
 
 - **Cross-platform support**: Linux, macOS, and Windows
 - **Multi-architecture**: AMD64 and ARM64
+- **Checksum verification**: every download is matched against the release
+  `SHA256SUMS` when the release publishes one
 - **Version flexibility**: Install latest or specific versions
 - **Major version pinning**: Resolve `v2` or `v2.17` to the newest matching release
 - **Caching support**: Cache downloaded binaries for faster builds
