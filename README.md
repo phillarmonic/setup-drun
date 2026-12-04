@@ -269,6 +269,8 @@ The action uses the GitHub API to fetch release information. To avoid rate limit
 1. The action uses `${{ github.token }}` by default
 2. For private repositories or higher rate limits, provide a custom token via the `token` input
 
+Version prefixes resolve against release tags rather than release bodies, so the lookup stays small and keeps working past the newest 100 releases. API and binary downloads retry transient failures, so one dropped connection no longer fails the job.
+
 ## Troubleshooting
 
 ### Binary Not Found
