@@ -192,8 +192,10 @@ runs:
         
         # Check if binary exists in cache
         cache_path="${{ runner.temp }}/xdrun-$version-$platform"
+        used_cache=false
         if [[ "${{ inputs.cache }}" == "true" && -f "$cache_path" ]]; then
           echo "Using cached binary..."
+          used_cache=true
           cp "$cache_path" "$binary_path"
           chmod +x "$binary_path"
         else
@@ -221,6 +223,47 @@ runs:
           fi
         fi
         
+        # Verify the download against the release checksums. Releases cut before
+        # drun published SHA256SUMS have no such asset, so a missing file warns
+        # instead of failing; every release that carries one is verified.
+        if [[ "$used_cache" == "false" ]]; then
+          sums_url="https://github.com/phillarmonic/drun/releases/download/$version/SHA256SUMS"
+          sums_path="$install_dir/SHA256SUMS"
+
+          if curl -sSfL \
+            --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 10 \
+            "$sums_url" -o "$sums_path"; then
+            sha256_of() {
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum < "$1" | awk '{print $1}'
+              elif command -v shasum >/dev/null 2>&1; then
+                shasum -a 256 < "$1" | awk '{print $1}'
+              elif command -v openssl >/dev/null 2>&1; then
+                openssl dgst -sha256 < "$1" | awk '{print $NF}'
+              else
+                powershell -NoProfile -NonInteractive -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '$1').Hash.ToLower()"
+              fi
+            }
+
+            expected_sum=$(awk -v name="$binary_name" '$2 == name {print $1}' "$sums_path")
+            if [[ -z "$expected_sum" ]]; then
+              echo "::error::$binary_name is not listed in SHA256SUMS"
+              exit 1
+            fi
+            actual_sum=$(sha256_of "$binary_path")
+            if [[ "$actual_sum" != "$expected_sum" ]]; then
+              echo "::error::Checksum mismatch for $binary_name"
+              echo "::error::Expected $expected_sum"
+              echo "::error::Actual   $actual_sum"
+              exit 1
+            fi
+            echo "Checksum verified."
+          else
+            echo "::warning::Release $version publishes no SHA256SUMS asset; skipping checksum verification."
+          fi
+        fi
+
         # Verify installation
         echo "Verifying installation..."
         if ! "$binary_path" --version; then
